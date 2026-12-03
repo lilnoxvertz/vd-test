@@ -1,3 +1,9 @@
+--[[
+    Violence District — ESP (standalone)
+    Draggable VD logo toggles the panel. Minimize (-) collapses to the title bar.
+    Tracers draw from bottom-center to each player.
+]]
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Lighting = game:GetService("Lighting")
@@ -7,7 +13,7 @@ local LP = Players.LocalPlayer
 
 local CFG = {
     enabled = true, names = true, distance = true, health = true,
-    maxDist = 500, color = Color3.fromRGB(255, 70, 70),
+    tracers = false, maxDist = 500, color = Color3.fromRGB(255, 70, 70),
 }
 local COLORS = {
     Red = Color3.fromRGB(255, 70, 70), Green = Color3.fromRGB(80, 255, 120),
@@ -58,10 +64,12 @@ if not parent then
 end
 
 local gui = new("ScreenGui", { Name = "VD_ESP", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999, Parent = parent })
+local tracerLayer = new("Frame", { Name = "VD_Tracers", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1, Parent = gui })
 
 -- panel
+local PANEL_W, PANEL_H = 280, 404
 local panel = new("Frame", {
-    Size = UDim2.fromOffset(280, 372), Position = UDim2.new(0.5, 0, 0.5, 0),
+    Size = UDim2.fromOffset(PANEL_W, PANEL_H), Position = UDim2.new(0.5, 0, 0.5, 0),
     AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(20, 20, 26),
     BorderSizePixel = 0, Visible = true, Parent = gui,
 })
@@ -69,15 +77,27 @@ corner(10).Parent = panel
 stroke().Parent = panel
 
 local top = new("Frame", { Size = UDim2.new(1, 0, 0, 44), BackgroundTransparency = 1, Parent = panel })
-new("TextLabel", { Size = UDim2.new(1, -50, 0, 22), Position = UDim2.fromOffset(14, 8), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Left, Text = "Violence District", Parent = top })
-new("TextLabel", { Size = UDim2.new(1, -50, 0, 14), Position = UDim2.fromOffset(14, 26), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), TextXAlignment = Enum.TextXAlignment.Left, Text = "ESP", Parent = top })
+new("TextLabel", { Size = UDim2.new(1, -80, 0, 22), Position = UDim2.fromOffset(14, 8), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Left, Text = "Violence District", Parent = top })
+new("TextLabel", { Size = UDim2.new(1, -80, 0, 14), Position = UDim2.fromOffset(14, 26), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), TextXAlignment = Enum.TextXAlignment.Left, Text = "ESP", Parent = top })
+
 local close = new("TextButton", { Size = UDim2.fromOffset(26, 26), Position = UDim2.new(1, -36, 0, 9), BackgroundColor3 = Color3.fromRGB(40, 40, 50), Text = "x", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = Color3.fromRGB(210, 210, 220), AutoButtonColor = false, Parent = top })
 corner(6).Parent = close
 close.MouseButton1Click:Connect(function() panel.Visible = false end)
+
+local minBtn = new("TextButton", { Size = UDim2.fromOffset(26, 26), Position = UDim2.new(1, -68, 0, 9), BackgroundColor3 = Color3.fromRGB(40, 40, 50), Text = "-", Font = Enum.Font.GothamBold, TextSize = 16, TextColor3 = Color3.fromRGB(210, 210, 220), AutoButtonColor = false, Parent = top })
+corner(6).Parent = minBtn
 draggable(top, panel)
 
 local content = new("Frame", { Size = UDim2.new(1, -20, 1, -54), Position = UDim2.fromOffset(10, 46), BackgroundTransparency = 1, Parent = panel })
 new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = content })
+
+local minimized = false
+minBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    content.Visible = not minimized
+    panel.Size = minimized and UDim2.fromOffset(PANEL_W, 44) or UDim2.fromOffset(PANEL_W, PANEL_H)
+    minBtn.Text = minimized and "+" or "-"
+end)
 
 -- logo
 local logo = new("Frame", { Size = UDim2.fromOffset(52, 52), Position = UDim2.new(1, -72, 1, -72), BackgroundColor3 = Color3.fromRGB(124, 92, 255), BorderSizePixel = 0, ZIndex = 20, Parent = gui })
@@ -106,7 +126,12 @@ local function attach(p)
         TextSize = 13, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0,
         TextStrokeColor3 = Color3.new(0, 0, 0), Text = p.Name, Parent = tag,
     })
-    tracked[p] = { hl = hl, tag = tag, label = label }
+    local tracer = new("Frame", {
+        Name = "VD_Tracer", BackgroundColor3 = CFG.color, BorderSizePixel = 0,
+        BackgroundTransparency = 0.25, AnchorPoint = Vector2.new(0.5, 0.5),
+        Visible = false, ZIndex = 2, Parent = tracerLayer,
+    })
+    tracked[p] = { hl = hl, tag = tag, label = label, tracer = tracer }
 end
 
 local function detach(p)
@@ -114,6 +139,7 @@ local function detach(p)
     if not d then return end
     if d.hl and d.hl.Parent then d.hl:Destroy() end
     if d.tag and d.tag.Parent then d.tag:Destroy() end
+    if d.tracer and d.tracer.Parent then d.tracer:Destroy() end
     tracked[p] = nil
 end
 
@@ -128,8 +154,11 @@ Players.PlayerRemoving:Connect(detach)
 
 RunService.RenderStepped:Connect(function()
     if not CFG.enabled then return end
+    local cam = workspace.CurrentCamera
+    local origin = cam and Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y) or nil
     local myChar = LP.Character
     local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+
     for p, d in pairs(tracked) do
         if not d.tag or not d.tag.Parent then
             tracked[p] = nil
@@ -149,6 +178,27 @@ RunService.RenderStepped:Connect(function()
                     if CFG.distance then parts[#parts + 1] = "[" .. dist .. "m]" end
                     if CFG.health then parts[#parts + 1] = hp .. " HP" end
                     d.label.Text = table.concat(parts, "  ")
+                end
+            end
+
+            -- tracer
+            if d.tracer then
+                local head = char and char:FindFirstChild("Head")
+                if CFG.tracers and head and cam and origin then
+                    local pos, onScreen = cam:WorldToViewportPoint(head.Position)
+                    if onScreen then
+                        local dx, dy = pos.X - origin.X, pos.Y - origin.Y
+                        local len = math.sqrt(dx * dx + dy * dy)
+                        local ang = math.deg(math.atan2(dy, dx))
+                        d.tracer.Visible = true
+                        d.tracer.Size = UDim2.fromOffset(len, 1)
+                        d.tracer.Position = UDim2.fromOffset((origin.X + pos.X) / 2, (origin.Y + pos.Y) / 2)
+                        d.tracer.Rotation = ang
+                    else
+                        d.tracer.Visible = false
+                    end
+                else
+                    d.tracer.Visible = false
                 end
             end
         end
@@ -224,7 +274,10 @@ local function addColors()
         corner(4).Parent = b
         b.MouseButton1Click:Connect(function()
             CFG.color = c
-            for _, d in pairs(tracked) do if d.hl then d.hl.FillColor = c end end
+            for _, d in pairs(tracked) do
+                if d.hl then d.hl.FillColor = c end
+                if d.tracer then d.tracer.BackgroundColor3 = c end
+            end
         end)
     end
 end
@@ -233,6 +286,7 @@ addToggle("ESP Enabled", true, function(v) CFG.enabled = v; if v then refresh() 
 addToggle("Show Names", true, function(v) CFG.names = v end)
 addToggle("Show Distance", true, function(v) CFG.distance = v end)
 addToggle("Show Health", true, function(v) CFG.health = v end)
+addToggle("Tracers", false, function(v) CFG.tracers = v end)
 addSlider("Max Distance", 50, 2000, 500, function(v) CFG.maxDist = v end)
 addColors()
 
