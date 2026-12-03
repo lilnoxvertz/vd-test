@@ -1,0 +1,252 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local LP = Players.LocalPlayer
+
+local CFG = {
+    enabled = true, names = true, distance = true, health = true,
+    maxDist = 500, color = Color3.fromRGB(255, 70, 70),
+}
+local COLORS = {
+    Red = Color3.fromRGB(255, 70, 70), Green = Color3.fromRGB(80, 255, 120),
+    Blue = Color3.fromRGB(90, 140, 255), Yellow = Color3.fromRGB(255, 220, 70),
+    Cyan = Color3.fromRGB(80, 240, 255), White = Color3.fromRGB(255, 255, 255),
+}
+
+-- helpers ------------------------------------------------------
+local function new(class, props)
+    local o = Instance.new(class)
+    for k, v in pairs(props or {}) do o[k] = v end
+    return o
+end
+local function corner(r) return new("UICorner", { CornerRadius = UDim.new(0, r) }) end
+local function stroke(c, t) return new("UIStroke", { Color = c or Color3.fromRGB(60, 60, 75), Thickness = t or 1 }) end
+local function tween(o, p) TweenService:Create(o, TweenInfo.new(0.12), p):Play() end
+
+local function draggable(handle, target, onTap)
+    target = target or handle
+    local dragging, moved, startPos, startMouse
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging, moved = true, false
+            startPos, startMouse = target.Position, input.Position
+        end
+    end)
+    UIS.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local d = input.Position - startMouse
+            if math.abs(d.X) + math.abs(d.Y) > 6 then moved = true end
+            target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
+    end)
+    UIS.InputEnded:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            dragging = false
+            if not moved and onTap then onTap() end
+        end
+    end)
+end
+
+-- gui ----------------------------------------------------------
+local parent
+if gethui then parent = gethui() end
+if not parent then
+    local ok, cg = pcall(function() return game:GetService("CoreGui") end)
+    parent = (ok and cg) or LP:WaitForChild("PlayerGui")
+end
+
+local gui = new("ScreenGui", { Name = "VD_ESP", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999, Parent = parent })
+
+-- panel
+local panel = new("Frame", {
+    Size = UDim2.fromOffset(280, 372), Position = UDim2.new(0.5, 0, 0.5, 0),
+    AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(20, 20, 26),
+    BorderSizePixel = 0, Visible = true, Parent = gui,
+})
+corner(10).Parent = panel
+stroke().Parent = panel
+
+local top = new("Frame", { Size = UDim2.new(1, 0, 0, 44), BackgroundTransparency = 1, Parent = panel })
+new("TextLabel", { Size = UDim2.new(1, -50, 0, 22), Position = UDim2.fromOffset(14, 8), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Left, Text = "Violence District", Parent = top })
+new("TextLabel", { Size = UDim2.new(1, -50, 0, 14), Position = UDim2.fromOffset(14, 26), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = Color3.fromRGB(150, 150, 160), TextXAlignment = Enum.TextXAlignment.Left, Text = "ESP", Parent = top })
+local close = new("TextButton", { Size = UDim2.fromOffset(26, 26), Position = UDim2.new(1, -36, 0, 9), BackgroundColor3 = Color3.fromRGB(40, 40, 50), Text = "x", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = Color3.fromRGB(210, 210, 220), AutoButtonColor = false, Parent = top })
+corner(6).Parent = close
+close.MouseButton1Click:Connect(function() panel.Visible = false end)
+draggable(top, panel)
+
+local content = new("Frame", { Size = UDim2.new(1, -20, 1, -54), Position = UDim2.fromOffset(10, 46), BackgroundTransparency = 1, Parent = panel })
+new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = content })
+
+-- logo
+local logo = new("Frame", { Size = UDim2.fromOffset(52, 52), Position = UDim2.new(1, -72, 1, -72), BackgroundColor3 = Color3.fromRGB(124, 92, 255), BorderSizePixel = 0, ZIndex = 20, Parent = gui })
+corner(26).Parent = logo
+new("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = Color3.new(1, 1, 1), Text = "VD", Parent = logo })
+draggable(logo, logo, function() panel.Visible = not panel.Visible end)
+
+-- ESP logic ----------------------------------------------------
+local tracked = {}
+
+local function attach(p)
+    if p == LP then return end
+    local char = p.Character
+    if not char or tracked[p] then return end
+    local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+    if not head then return end
+
+    local hl = new("Highlight", {
+        Name = "VD_ESP", FillColor = CFG.color, OutlineColor = Color3.new(1, 1, 1),
+        FillTransparency = 0.55, OutlineTransparency = 0.1,
+        DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Parent = char,
+    })
+    local tag = new("BillboardGui", { Name = "VD_TAG", Size = UDim2.fromOffset(240, 44), StudsOffset = Vector3.new(0, 3, 0), AlwaysOnTop = true, Parent = head })
+    local label = new("TextLabel", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Enum.Font.GothamBold,
+        TextSize = 13, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0,
+        TextStrokeColor3 = Color3.new(0, 0, 0), Text = p.Name, Parent = tag,
+    })
+    tracked[p] = { hl = hl, tag = tag, label = label }
+end
+
+local function detach(p)
+    local d = tracked[p]
+    if not d then return end
+    if d.hl and d.hl.Parent then d.hl:Destroy() end
+    if d.tag and d.tag.Parent then d.tag:Destroy() end
+    tracked[p] = nil
+end
+
+local function refresh() for _, p in ipairs(Players:GetPlayers()) do attach(p) end end
+local function clear() for p in pairs(tracked) do detach(p) end end
+
+Players.PlayerAdded:Connect(function(p)
+    p.CharacterAdded:Connect(function() task.wait(0.3); if CFG.enabled then attach(p) end end)
+    if CFG.enabled then attach(p) end
+end)
+Players.PlayerRemoving:Connect(detach)
+
+RunService.RenderStepped:Connect(function()
+    if not CFG.enabled then return end
+    local myChar = LP.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    for p, d in pairs(tracked) do
+        if not d.tag or not d.tag.Parent then
+            tracked[p] = nil
+        else
+            local char = p.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if root and myRoot then
+                local dist = math.floor((root.Position - myRoot.Position).Magnitude)
+                if dist > CFG.maxDist then
+                    d.tag.Enabled = false
+                else
+                    d.tag.Enabled = true
+                    local hum = char:FindFirstChildOfClass("Humanoid")
+                    local hp = hum and math.floor(hum.Health) or 0
+                    local parts = {}
+                    if CFG.names then parts[#parts + 1] = p.Name end
+                    if CFG.distance then parts[#parts + 1] = "[" .. dist .. "m]" end
+                    if CFG.health then parts[#parts + 1] = hp .. " HP" end
+                    d.label.Text = table.concat(parts, "  ")
+                end
+            end
+        end
+    end
+end)
+
+-- UI rows ------------------------------------------------------
+local order = 0
+
+local function addToggle(label, default, cb)
+    order = order + 1
+    local row = new("Frame", { Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = Color3.fromRGB(32, 32, 40), LayoutOrder = order, Parent = content })
+    corner(6).Parent = row
+    new("TextLabel", { Size = UDim2.new(1, -60, 1, 0), Position = UDim2.fromOffset(10, 0), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Left, Text = label, Parent = row })
+    local on = default
+    local pill = new("Frame", { Size = UDim2.fromOffset(36, 18), Position = UDim2.new(1, -46, 0.5, -9), BackgroundColor3 = on and Color3.fromRGB(124, 92, 255) or Color3.fromRGB(52, 52, 64), Parent = row })
+    corner(9).Parent = pill
+    local knob = new("Frame", { Size = UDim2.fromOffset(14, 14), Position = on and UDim2.new(1, -16, 0.5, -7) or UDim2.fromOffset(2, 2), BackgroundColor3 = Color3.new(1, 1, 1), Parent = pill })
+    corner(7).Parent = knob
+    local btn = new("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", Parent = row })
+    btn.MouseButton1Click:Connect(function()
+        on = not on
+        tween(pill, { BackgroundColor3 = on and Color3.fromRGB(124, 92, 255) or Color3.fromRGB(52, 52, 64) })
+        tween(knob, { Position = on and UDim2.new(1, -16, 0.5, -7) or UDim2.fromOffset(2, 2) })
+        cb(on)
+    end)
+end
+
+local function addSlider(label, min, max, default, cb)
+    order = order + 1
+    local row = new("Frame", { Size = UDim2.new(1, 0, 0, 50), BackgroundColor3 = Color3.fromRGB(32, 32, 40), LayoutOrder = order, Parent = content })
+    corner(6).Parent = row
+    new("TextLabel", { Size = UDim2.new(1, -100, 0, 16), Position = UDim2.fromOffset(10, 8), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Left, Text = label, Parent = row })
+    local valLbl = new("TextLabel", { Size = UDim2.new(0, 80, 0, 16), Position = UDim2.new(1, -90, 0, 8), BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = Color3.fromRGB(150, 150, 160), TextXAlignment = Enum.TextXAlignment.Right, Text = tostring(default), Parent = row })
+    local track = new("Frame", { Size = UDim2.new(1, -20, 0, 4), Position = UDim2.new(0, 10, 0, 34), BackgroundColor3 = Color3.fromRGB(52, 52, 64), Parent = row })
+    corner(2).Parent = track
+    local fill = new("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Color3.fromRGB(124, 92, 255), Parent = track })
+    corner(2).Parent = fill
+    local knob = new("Frame", { Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1), Parent = track })
+    corner(6).Parent = knob
+    local value = default
+    local function render()
+        local a = (value - min) / (max - min)
+        fill.Size = UDim2.new(a, 0, 1, 0)
+        knob.Position = UDim2.new(a, 0, 0.5, 0)
+        valLbl.Text = tostring(math.floor(value))
+    end
+    local dragging = false
+    local function fromX(x)
+        local rel = math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+        value = math.floor(min + (max - min) * rel)
+        render(); cb(value)
+    end
+    track.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = true; fromX(input.Position.X) end
+    end)
+    UIS.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then fromX(input.Position.X) end
+    end)
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end)
+    render()
+end
+
+local function addColors()
+    order = order + 1
+    local row = new("Frame", { Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = Color3.fromRGB(32, 32, 40), LayoutOrder = order, Parent = content })
+    corner(6).Parent = row
+    new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 5), HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, Parent = row })
+    for _, c in pairs(COLORS) do
+        local b = new("TextButton", { Size = UDim2.fromOffset(30, 20), BackgroundColor3 = c, Text = "", AutoButtonColor = false, Parent = row })
+        corner(4).Parent = b
+        b.MouseButton1Click:Connect(function()
+            CFG.color = c
+            for _, d in pairs(tracked) do if d.hl then d.hl.FillColor = c end end
+        end)
+    end
+end
+
+addToggle("ESP Enabled", true, function(v) CFG.enabled = v; if v then refresh() else clear() end end)
+addToggle("Show Names", true, function(v) CFG.names = v end)
+addToggle("Show Distance", true, function(v) CFG.distance = v end)
+addToggle("Show Health", true, function(v) CFG.health = v end)
+addSlider("Max Distance", 50, 2000, 500, function(v) CFG.maxDist = v end)
+addColors()
+
+local fbBackup
+addToggle("Fullbright", false, function(v)
+    if v then
+        fbBackup = { Brightness = Lighting.Brightness, ClockTime = Lighting.ClockTime, Ambient = Lighting.Ambient, OutdoorAmbient = Lighting.OutdoorAmbient }
+        Lighting.Brightness = 3; Lighting.ClockTime = 14
+        Lighting.Ambient = Color3.new(1, 1, 1); Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
+    elseif fbBackup then
+        Lighting.Brightness = fbBackup.Brightness; Lighting.ClockTime = fbBackup.ClockTime
+        Lighting.Ambient = fbBackup.Ambient; Lighting.OutdoorAmbient = fbBackup.OutdoorAmbient
+    end
+end)
+
+refresh()
+print("[VD] ESP loaded")
